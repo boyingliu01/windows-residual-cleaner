@@ -149,3 +149,107 @@ $deps = @('clean-residuals.ps1')
         Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
+
+Describe 'architecture.yaml TypeScript 分层（Gate 6 的 layers 块，由 xp-gate gate-6-layers.sh 消费）' {
+    BeforeAll {
+        $script:Root = Join-Path $PSScriptRoot '..\..'
+        $script:Yaml = Join-Path $script:Root 'architecture.yaml'
+
+        <#
+            Parse the `layers:` map into name -> @{ Patterns; Allowed }.
+
+            Deliberately a plain line reader rather than ConvertFrom-Yaml (not
+            in PS 5.1) so the assertion keeps working on both engines.
+        #>
+        function Get-TsLayers {
+            $layers = [ordered]@{}
+            $current = $null
+            foreach ($line in (Get-Content -LiteralPath $script:Yaml)) {
+                if ($line -match '^\s*#') { continue }
+                if ($line -match '^powershell:') { break }      # TS block ends here
+                if ($line -notmatch '^\s{2,}(\S.*)$') { continue }
+                $body = $Matches[1].Trim()
+                if ($body -match '^([A-Za-z0-9_-]+):\s*$') {
+                    $current = $Matches[1]
+                    $layers[$current] = @{ Patterns = @(); Allowed = @() }
+                    continue
+                }
+                if (-not $current) { continue }
+                if ($body -match '^patterns?:\s*\[(.*)\]') {
+                    $layers[$current].Patterns = @(
+                        $Matches[1] -split ',' | ForEach-Object { $_.Trim().Trim('"', "'") } | Where-Object { $_ }
+                    )
+                }
+            }
+            return $layers
+        }
+
+        <#
+            Translate a YAML layer glob into the regex gate-6-layers.sh compiles
+            (`pat2re` in that script): `**` -> anything, `*` -> within one path
+            segment, '.' literal. Written with String.Replace rather than
+            [regex]::Escape because escaping first turns `*` into `\*` and the
+            wildcard substitution then misses it. The placeholder is a string,
+            not a [char]: with a [char] argument PowerShell picks the
+            Replace(char, char) overload and throws on `**`.
+        #>
+        function ConvertTo-PatternRegex([string]$p) {
+            $s = $p
+            $s = $s.Replace('.', '\.').Replace('+', '\+').Replace('(', '\(').Replace(')', '\)')
+            $s = $s.Replace('[', '\[').Replace(']', '\]').Replace('{', '\{').Replace('}', '\}')
+            $s = $s.Replace('^', '\^').Replace('$', '\$').Replace('|', '\|')
+            $ph = [string][char]1
+            $s = $s.Replace('**', $ph)
+            $s = $s.Replace('*', '[^/]*')
+            $s = $s.Replace($ph, '.*')
+            return '^' + $s + '$'
+        }
+    }
+
+    It 'app 层只用一条 pattern —— 多 pattern 会把同层 import 误报成违规' {
+        # MEASURED 2026-12-08: gate-6-layers.sh emits ONE ROW PER PATTERN and decides
+        # "same layer, skip" by ROW IDENTITY (dst == src), not by layer NAME.
+        # `patterns: ["ui/src/App.tsx", "ui/src/main.tsx"]` therefore produced two
+        # rows that both merely PRINT as "app", and the legitimate composition-root
+        # edge main.tsx -> App.tsx was reported as an illegal [app -> app] import,
+        # blocking the commit. Every other layer here owns a directory, so only the
+        # app layer could hit it.
+        $layers = Get-TsLayers
+        $layers.Contains('app') | Should -BeTrue -Because 'Gate 6 的 TS 分支要求 app 层存在'
+        $layers['app'].Patterns.Count | Should -Be 1 -Because "app 层若写多条 pattern，每一对同层文件都会被判成跨层违规（实测 main.tsx -> App.tsx 被拦）；现为：$($layers['app'].Patterns -join ', ')"
+
+        # The single pattern must still cover BOTH entry points, or the fix would
+        # be "make the gate quiet by unchecking the files".
+        $pattern = $layers['app'].Patterns[0]
+        foreach ($f in @('ui/src/App.tsx', 'ui/src/main.tsx')) {
+            ($f -match (ConvertTo-PatternRegex $pattern)) | Should -BeTrue -Because "app 层的 pattern '$pattern' 必须覆盖 $f（否则该文件不属于任何层，等于没被检查）"
+        }
+    }
+
+    It '每条 pattern 都只落在它自己的层，且真实 App.tsx/main.tsx 同属 app 层' {
+        $layers = Get-TsLayers
+
+        <#
+            Longest-pattern-wins, the same rule gate-6-layers.sh applies, so this
+            assertion agrees with the checker instead of approximating it.
+        #>
+        function Get-LayerOf([string]$path) {
+            $best = $null; $bestLen = -1
+            foreach ($name in (Get-TsLayers).Keys) {
+                foreach ($p in $layers[$name].Patterns) {
+                    if ($p.Length -gt $bestLen -and $path -match (ConvertTo-PatternRegex $p)) {
+                        $best = $name; $bestLen = $p.Length
+                    }
+                }
+            }
+            return $best
+        }
+
+        (Get-LayerOf 'ui/src/App.tsx') | Should -Be 'app'
+        (Get-LayerOf 'ui/src/main.tsx') | Should -Be 'app'
+        # A nested file must NOT be swallowed by the app-layer glob (single `*`
+        # never crosses a separator).
+        (Get-LayerOf 'ui/src/components/ItemTable.tsx') | Should -Be 'components'
+        (Get-LayerOf 'ui/src/hooks/useApp.tsx') | Should -Be 'hooks'
+    }
+}

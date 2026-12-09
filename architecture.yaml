@@ -29,7 +29,18 @@ layers:
     allowed_imports: [ui-primitives, hooks, lib, types]
 
   app:
-    patterns: ["ui/src/App.tsx", "ui/src/main.tsx"]
+    # ONE pattern, deliberately. gate-6-layers.sh emits one row per pattern and
+    # decides "same layer, skip it" by comparing ROW IDENTITY (dst == src), not
+    # the layer NAME. Listing App.tsx and main.tsx as two patterns therefore made
+    # them two distinct rows that both merely PRINT as "app", so the legitimate
+    # composition-root edge main.tsx -> App.tsx was reported as an illegal
+    # [app -> app] import and blocked the commit.
+    #
+    # The glob below matches exactly App.tsx, App.test.tsx and main.tsx -- a
+    # single `*` never crosses a path separator -- so all three share one row.
+    # Re-adding a second pattern here reintroduces the false violation; the
+    # row-per-pattern behaviour lives in the checker, not in this file.
+    patterns: ["ui/src/*.tsx"]
     allowed_imports: [components, ui-primitives, hooks, lib, types]
 
   test-support:

@@ -7,6 +7,55 @@ All notable changes to this project will be documented in this file.
 > （例如曾把 `setup.ps1` 不可插桩说成结构性限制）以「**更正**」附注标出，
 > 而不改写历史条目本身。
 
+## [1.4.15.3] - 2026-12-08
+
+### 修复：Gate 6 架构门禁把同层 import 误判为违规（阻断提交，`check --all` 看不到）
+
+用 xp-gate `0.41.98` 对全树做验收时发现，`xp-gate check . --all` 只跑 10 道 CLI
+可调用门禁，另 9 道（0/1/5/9/11/12/13/12b/12c）是 **pre-commit-only**；真实的
+Gate 6 层校验只在 `git commit` 时触发，因此缺陷此前一直未被发现。
+
+- `architecture.yaml` 的 `app` 层原写
+  `patterns: ["ui/src/App.tsx", "ui/src/main.tsx"]`。而 `gate-6-layers.sh`
+  **每条 pattern 生成一行**，判断「同层则跳过」用的是**行号**（`dst == src`）而不是
+  层名——两个 pattern 于是成为两行、却都打印成 `app`，合法的组合根依赖
+  `main.tsx -> App.tsx` 被报成非法的 `[app -> app]` 导入并 BLOCK 提交。
+- 改为单条 glob `patterns: ["ui/src/*.tsx"]`。单个 `*` 不跨路径分隔符，恰好覆盖
+  `App.tsx`、`App.test.tsx`、`main.tsx` 三个文件，它们因此共享同一行。
+  修复后实测 `8 layers / 32 files / 0 violations`。
+- 新增回归守卫（`tests/unit/architecture-check.Tests.ps1`，+2 用例）：原测试只覆盖
+  PowerShell 分支，TS 分层分支无人看守，这正是缺陷能存活的原因。守卫断言
+  `app` 层只能有一条 pattern、该 pattern 必须同时覆盖两个入口文件，并按门禁自身的
+  「最长 pattern 优先」规则复算归属。**已反向验证**：把配置改回两条 pattern，
+  用例立即变红（`failed=1`），证明它不是装饰性的。
+
+### 修复：`output/` 未纳入 `.gitignore`
+
+`rollback.ps1` 的未修复清单写在 `output/` 下而非仓库根，根的 `*.json` 规则覆盖不到，
+每次真实清理都会留下未跟踪目录。已补 `output/` 规则。
+
+### 验收证据（本轮实跑）
+
+- 真实 pre-commit 链（`git commit`，跑全部 15 道 commit 门禁）：**退出码 0**，
+  `10.0/10 effective`；Gate 1/3/4/7/8/10/12 均 PASS，Gate 6 层校验
+  `8 layers / 32 files / 0 violations`，Gate 5 行覆盖率 83%。
+- PowerShell 5.1 与 pwsh 7 **串行**全量 Pester：各 **922/922 passed**；
+  UI **139/139**、server **45/45**；ESLint 与 TypeScript build 通过；
+  PSScriptAnalyzer 三个目录 **0 findings**。
+- 修复过程中编辑工具曾剥掉 `architecture-check.Tests.ps1` 的 UTF-8 BOM，
+  会触发 CI 的编码守卫（该文件含中文）；已恢复并本地运行守卫脚本确认 0 违规。
+
+### 上游限制（xp-gate `0.41.98`，非本仓库缺陷，如实记录）
+
+- `python-health` 对**任何**非 Python 仓库恒返回 1：上游 #910 把「无 Python 信号」
+  从 `healthy` 改为「未验证」。空仓库（仅 `package.json` + `a.js`）实测同样为 1。
+  按上游 README，它属**按需门禁**（由 `xp-gate check` 单独调用），**不在 commit
+  钩子链里**（`grep -c python-health hooks/pre-commit` = 0），故不阻断提交。
+- Gate 10 的 PSScriptAnalyzer 分支在多文件时必失败：把多个文件拼成
+  `-Path 'a.ps1','b.ps1'`，而 `-Path` 只接受单个字符串。1 个文件退出 0、
+  2 个文件退出 1，已实测确认。该路径降级为 WARN（非阻塞），且 PowerShell 项目
+  走 semgrep 主路径，本仓库 Gate 10 判定为 PASS。
+
 ## [1.4.15.2] - 2026-11-25
 
 ### 修复：基线文件给出 Gate 12 警告，CI 补上 semgrep
