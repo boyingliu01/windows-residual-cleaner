@@ -349,10 +349,13 @@ PATH 前缀，不要把适配器放进 `BASH_ENV`；也不要为它写 `.bashrc`
   （76/78 stmts）——**不是 PowerShell 覆盖率**（I-7）；MP SKIP
   （`mirror_script_not_found`：仓库根没有 `scripts/check-hook-mirror.sh`，那是 xp-gate 自己的脚本）；
   10 SKIP（`no_tsconfig`）；M / M-Python / M-Go / M-Java / M-Kotlin 全部 SKIP（无对应输入）；
-  ML SKIP（module not found）；UI 走路径启发式判定「no UI-looking paths」；S PASS（pre-push 先
-  `GATE_S_STATUS="PASS"` 再调 `sprint-gate.sh --pre-push`，后者对非 `sprint/*` 分支 `exit 0` 并
-  `{"decision":"skip"}`，钩子没有把 `skip` 改写成 SKIP——**S 的 PASS 在非 sprint 分支上是恒真的**，
-  这是另一个「SKIP 被记成 PASS」的形态）；
+  ML PASS、UI PASS——两者都是在跑检测前就先 `GATE_ML_STATUS="PASS"` / `GATE_UI_STATUS="PASS"`，
+  实测输出只有「module not found」「detector unavailable … no UI-looking paths」这类跳过语，
+  之后没有任何路径把状态改回 SKIP（`grep -n 'GATE_ML_STATUS=\|GATE_UI_STATUS=' pre-push` 只命中
+  默认置 PASS 与 `not_selected` 两臂）；S PASS（pre-push 先 `GATE_S_STATUS="PASS"` 再调
+  `sprint-gate.sh --pre-push`，后者对非 `sprint/*` 分支 `exit 0` 并 `{"decision":"skip"}`，
+  钩子没有把 `skip` 改写成 SKIP——**这是又一个「SKIP 被记成 PASS」的形态**，而报告 `overall`
+  的 `gates_passed=4` 正是 `T`、`S`、`ML`、`UI` 这四条）；
   MW **❌ BLOCKED**（feature 分支需要
   `.code-walkthrough-result.json` 绑定 HEAD，本次没有）。报告 `overall` 为
   `gates_passed 4 / gates_total 12 / gates_run 4 / gates_skipped 8 / score null
