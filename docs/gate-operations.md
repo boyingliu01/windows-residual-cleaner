@@ -326,17 +326,56 @@ PATH 前缀，不要把适配器放进 `BASH_ENV`；也不要为它写 `.bashrc`
 
 ### 4.5 未测 / 没拿到证据的维度（欠账，不是通过）
 
-- **改动真实 `.ps1` 的提交**：`Gate 1 / 3 / 5` 在「改 .ps1」时的 PASS 证据本轮**没有**
-  （最近一次提交是 docs-only）。要补，需要一次真正的代码提交（非 `--no-verify`），
-  最好在非 master 分支上做（`XP_GATE_ONLY_GATE` 在受保护分支会被拦）。
-- **pre-push 的非文档推送**：`Gate T / MP / 10 / S / MW` 的实体证据本轮没有；
-  doc-only 推送让它们全部 SKIP。
-- **`coverage.xml` 是 2026-12-09 的产物**（mtime 12-09 16:14，JaCoCo，report-level LINE
-  = 673 missed / 3370 covered）。它未被本轮改动刷新；「这份覆盖率描述的是哪个 commit」
-  需要下一次带覆盖率的 Pester 运行来重新确认。
+- **改动真实 `.ps1` 的提交**：已补一次真实提交 `861ecdc`（`setup.ps1` 加一行**注释**，
+  不改行为，非 `--no-verify`），报告 `.xp-gate/reports/pre-commit/2026-12-17-151353.json`。
+  **实测到的**：Gate 1 `✅ PASSED - PowerShell code quality (PSScriptAnalyzer).`；
+  Gate 8 `✅ PASSED - No secrets detected.`；Gate 10 `✅ PASSED - No blocking vulnerabilities
+  (files scanned: 1)`；Gate 11 PASS；Gate 12 `✅ PASSED - No file hygiene issues detected.`；
+  Gate 2 走 `jscpd` 的 powershell 格式（`Found 0 clones.`）后因「无 PowerShell 原生重复
+  检测器」SKIP；Gate 5 跑了 Pester（`Discovery found 922 tests`）与覆盖率
+  （`PowerShell coverage: 83% ✅ (≥ 80%)`，读的是本轮刷新过的 `coverage.xml`，
+  LINE counter `missed=673 covered=3370`），但**按 #907 的提交段规则被升级成 SKIP**
+  （`coverage_deferred_to_push`：「the commit stage judges tests only; the coverage floor
+  is enforced by pre-push」）——**提交段不再对覆盖率下结论**。
+  **仍然没测到的**：Gate 3 在这份变更集上 SKIP（`no_source_files_changed`），因为
+  `PROJECT_LANG=typescript`（`.xp-gate-config.json` 语言序第一项）走的是 lizard 的 else 臂，
+  而 PowerShell 棘轮只装在 `PROJECT_LANG=powershell` 的臂里（`adapters/gate-3.sh:22`）；
+  Gate 4/6 对 `.ps1` 无检测器（I-3 / I-5）；Gate 13 无 C/C++ 源。
+- **pre-push 的非文档推送**：已补一次真实推送尝试（`quality/internal-evidence` 分支，
+  含 `docs/README.md`、`docs/gate-operations.md`、`setup.ps1` 三个文件，**未被传输**。
+  报告 `.xp-gate/reports/pre-push/2026-12-17-151644.json`）。**实测到的**：
+  T `✅ Gate T: PASS — coverage 88.03% (floor 80%)`，但该数字由 vitest 的覆盖率输出解析而得，
+  实际只覆盖 `ui/server/index.cjs`（483/557 stmts）与 `ui/server/security.cjs`
+  （76/78 stmts）——**不是 PowerShell 覆盖率**（I-7）；MP SKIP
+  （`mirror_script_not_found`：仓库根没有 `scripts/check-hook-mirror.sh`，那是 xp-gate 自己的脚本）；
+  10 SKIP（`no_tsconfig`）；M / M-Python / M-Go / M-Java / M-Kotlin 全部 SKIP（无对应输入）；
+  ML SKIP（module not found）；UI 走路径启发式判定「no UI-looking paths」；S PASS（pre-push 先
+  `GATE_S_STATUS="PASS"` 再调 `sprint-gate.sh --pre-push`，后者对非 `sprint/*` 分支 `exit 0` 并
+  `{"decision":"skip"}`，钩子没有把 `skip` 改写成 SKIP——**S 的 PASS 在非 sprint 分支上是恒真的**，
+  这是另一个「SKIP 被记成 PASS」的形态）；
+  MW **❌ BLOCKED**（feature 分支需要
+  `.code-walkthrough-result.json` 绑定 HEAD，本次没有）。报告 `overall` 为
+  `gates_passed 4 / gates_total 12 / gates_run 4 / gates_skipped 8 / score null
+  ("4 of 12 gates is too few to summarise") / verdict BLOCKED`——推送被 MW 拦下，**分支没有落到远端**。
+- **`coverage.xml` 已被 861ecdc 的提交段 Gate 5 覆盖率臂刷新**（mtime 12-17 23:13；
+  JaCoCo，report-level LINE = 673 missed / 3370 covered，`sourcefile` 23 个）。
+  但 Gate 5 的 `coverage.xml` 没有 mtime 新鲜度守卫（I-8），「这份文件描述的是哪个 commit」
+  只能靠手读 mtime 与 sessioninfo 判断。
 - **`.xp-gate/audit.jsonl` 里 61 条没有 `source` 字段**（手跑 CLI 造成，`xp-gate audit --stats`
   的 total anomalies 43 里有一部分来自它）——审计账本自身的来源标注不完整。
 
-> **结论口径**：内部质量当前**不达标**。上面的欠账里既有本仓要补的证据（4.5），
-> 也有只能由上游修的（4.3）；不能把 `check --all` 的 9/10 或 doc-only 报告的
-> `verdict: PARTIAL` 当成达标。
+### 4.6 其余回归证据（2026-12-17，861ecdc 工作树）
+
+- Pester：PowerShell 5.1 `Tests Passed: 922, Failed: 0`；pwsh 7 `Tests Passed: 922, Failed: 0`
+  （**串行**跑，先 5.1 后 7）。
+- PSScriptAnalyzer（带 `PSScriptAnalyzerSettings.psd1`）：`references/scripts` 0 findings、
+  `setup.ps1` 0 findings、`tools` 0 findings。
+- UI：`ui/` 下 `vitest run` 10 个测试文件 139 passed；`tsc --noEmit` rc=0；`eslint .` rc=0。
+- Gate T 的 vitest 覆盖率文件落在 `coverage/server/`（`index.cjs` 483/557、`security.cjs`
+  76/78，合 88.03%）；这是 TS 子集，不是 PowerShell 覆盖率。
+
+> **结论口径**：内部质量当前**不达标**。4.5 的补证据把「改 .ps1」和「非文档推送」
+> 两栏从空白变成了有实测记录，但也把两处**上游结构缺口**暴露成明确的欠账：Gate 3 在
+> 混合语言仓库里只走 lizard 臂（PowerShell 棘轮不可达）；Gate T 的覆盖率数字是 TS 子集。
+> 4.3 的上游欠账本仓不能修；因此不能把 `check --all` 的 9/10、doc-only 报告的
+> `verdict: PARTIAL`，或本次 861ecdc 报告的 `verdict: PARTIAL` 当成达标。
