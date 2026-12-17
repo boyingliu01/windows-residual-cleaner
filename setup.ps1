@@ -1,4 +1,5 @@
 ﻿# setup.ps1 — Environment compatibility check
+# 证据标记（2026-12-17）：仅注释，验证 xp-gate pre-commit 在真实 .ps1 变更上的门禁段输出。
 function Main {
     # ADR-001: 退出码用 [ref] 回传；Main 内不得 exit，也不得 `return <数字>`
     # （前者会杀死 dot-source 它的测试宿主 / 覆盖率插桩，后者会把整数漏进输出流）。
