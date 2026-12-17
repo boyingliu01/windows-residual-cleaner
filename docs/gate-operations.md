@@ -204,3 +204,139 @@ PATH 前缀，不要把适配器放进 `BASH_ENV`；也不要为它写 `.bashrc`
 
 至于本仓**真正能负责**的那一条（`core.hooksPath` 必须解析到 xp-gate 的 hooks 目录、
 该目录里有 `pre-commit`），它的判据与守卫在 `AGENTS.md` 的「已知限制」里，不在这里重复。
+
+## 四、门禁入口分工与当前台账（2026-12-17）
+
+上面三节说的是「某一门怎么读」。这一节回答另一个问题：**今天这份仓库，每一道门
+到底有没有真的检查过东西**。因为 xp-gate 的门禁不在一个入口里跑完，只看其中一套
+输出会把「没跑」读成「通过」。
+
+### 4.1 三套入口，各有各的门禁
+
+| 入口 | 跑哪些门 | 怎么触发 |
+|---|---|---|
+| `xp-gate check . --all` | CLI 可调用的那些（通常 10 道） | 手工 |
+| pre-commit 钩子 | `XP_GATE_ORDER` 指定的 16 个键：0 11 12 12b 12c 13 9 1 2 3 8 10 7 5 6 4 | `git commit` |
+| pre-push 钩子 | 12 道：MP、10、T、M、M-Python、M-Go、M-Java、M-Kotlin、MW、ML、UI、S | `git push` |
+
+`xp-gate gate-capability .` 给出的是**同一份注册表**的权威切分（2026-12-17 实测）：
+`10 runnable / 9 commit-only / 7 push-only / 0 unreachable of 26`。
+「commit-only」的意思是「需要 git 暂存区（staged）的上下文，只有 commit 时才存在」——
+不是「不重要」。`xp-gate check . --list` 的 CLI 列与此一致：只有 2、3、4、6、7、8、10
+标 `check`，0、1、5、9、11、12、12b、12c、13 标 `commit`。
+
+**所以「`check --all` 全绿」与「钩子链全绿」是两回事**：CLI 跑不到 0/1/5/9/11/12 等门。
+本仓库 2026-12-17 的 `check --all` 结果是
+`9 passed / 1 failed / 3 not-applicable / 10 total`；其中 failed 的是 Gate 3（见 4.3）。
+
+### 4.2 当次实测（2026-12-17）
+
+**CI 与手跑只覆盖「能手工调用的那些」。** 下表把「实测跑到了什么」与「没测到什么」
+分开写——空白格不是省略，是欠账。
+
+#### 4.2.1 `xp-gate check . --all`（10 道）
+
+| 门 | 结果 | 依据（该门自己的输出行） |
+|---|---|---|
+| 0 Version Consistency | PASS | `✅ PASSED - Gate 0: Version Consistency Check (doc-only changes)` |
+| 1 Code Quality | SKIP | `⏭️  SKIPPED - Code quality: no changed code files in this run (scope: diff).` |
+| 2 Duplicate Code | PASS（补跑） | 单独 `--gates 2` 实跑：`Found 133 clones.`；全量 `--all` 下因 diff 范围无数值 |
+| 3 Cyclomatic Complexity | **FAIL（CLI 崩溃）** | `ReferenceError: Cannot access 'POWERSHELL_EXTENSIONS' before initialization`（`gates/gate-3.ts:578`，Node v26.13.1），整段没跑 |
+| 4 Clean Code + SOLID | PASS | `33 violations total / 0 errors / 0 warnings / 33 info`；`29 files checked / 21 rules run` |
+| 6 Architecture + Boy Scout | PASS（棘轮） | `✅ arch: no new high+ architecture findings (baseline ratchet)`；Baseline ab43af3 → Current cef53cf；2 条 NEW MEDIUM 不阻断 |
+| 7 IaC Security | PASS | `✅ PASSED - IaC security scan.` |
+| 8 Secret Scanning | PASS | `✅ PASSED - No secrets detected.` |
+| 10 SAST Security | WARN（非阻断） | `⚠️  PSScriptAnalyzer security check failed, skipping`（`gates/gate-9.ts:685`） |
+| 13 Compiler Strictness | SKIP | `⏭️  SKIPPED - Gate 13: Compiler Strictness (gate-13-compiler-strictness.sh not found)` |
+
+`--all` 的 3 个 not-applicable（12、12b、12c）是「CLI 没有暂存 diff」，不是门禁结果。
+
+#### 4.2.2 pre-commit 钩子（最近一次真实提交：docs-only，报告 `.xp-gate/reports/pre-commit/2026-12-17-140527.json`）
+
+这次提交只改 `AGENTS.md`，所以大多数门按 **SKIP** 收场，报告 `overall` 是
+`gatesPassed 3 / gatesTotal 13 / gatesSkipped 10 / verdict PARTIAL`。
+**这张表的意义是证明「文档提交时哪些门真的看过东西」，而不是证明门禁全绿。**
+
+| 门 | 当次状态 | 原因（报告里的 `reason` 或门禁自己打印的行） |
+|---|---|---|
+| 0 | PASS | doc-only 版本一致性检查通过 |
+| 1 | SKIP | `tool: typescript powershell`，本提交没改代码 |
+| 2 | SKIP | `docs_only_change` |
+| 3 | SKIP | `no_source_files_changed` |
+| 4 | SKIP | `no_matching_files_changed` |
+| 5 | SKIP | `docs_only_change` |
+| 6 | SKIP | `reason` 为空（这是上游「docs-only 短路」没写 detail 的形态） |
+| 7 | SKIP | `no_iac_files_changed` |
+| 8 | PASS | gitleaks 真跑：`✅ PASSED - No secrets detected.` |
+| 9 | SKIP | 无 TS/JS 文件在变更集里 |
+| 10 | SKIP | `no_code_files_changed` |
+| 11 | PASS | `sprint-gate.sh` 的 `allow`（见 4.4） |
+| 12 | PASS | 文件卫生无问题 |
+| 12b | SKIP | 变更集不含 `githooks/` / `src/npm-package/` 镜像族 |
+| 12c | SKIP | 同上，不触发 probe-discipline |
+| 13 | SKIP | 变更集无它的输入（TS/PS 源） |
+
+**门禁「在改动真实代码时能不能 PASS」这一列，本次 docs-only 提交证明不了**——它只
+说明这条链在文档提交上是自洽的。要拿该列证据，必须有一次**改到 `.ps1` 或 `.ts` 的
+真实提交并推送**（见 4.5 的「未测」一栏）。
+
+#### 4.2.3 pre-push 钩子（`2026-12-17-140715.json`，doc-only 推送）
+
+- 这次推送只含文档：`DOC_ONLY=true` → `No source code files in this push - pre-push gates NOT applicable.`，退出码 0。
+- 报告 `overall` 是 `gates_passed: 0 / gates_run: 0 / gates_total: 12 / verdict PASS`，
+  **12 道门全是 SKIP**，且 12 条的 `skip_reason` 都是 `reason_not_recorded`。
+  `verdict` 是「钩子退出码 0」的同义词（写报告时 `verdict = exit_code==0 ? PASS : BLOCKED`），
+  不是「门禁通过」的结论——它在这里与 `gates_run: 0` 并排出现，正是不能拿 `verdict: PASS`
+  当达标证据的原因。看这张表必须以逐门 `status` 为准：`gates_passed` 由 `prepush-score.py`
+  从 `status == PASS` 计数，12 条 SKIP 没有任何一条被算成通过。
+- 12 道 push-only 门里，对**本仓库**有实际适用面的只有：T（全量回归+覆盖率地板）、
+  MP（镜像一致）、10（build integrity，无根 `tsconfig.json` 时跳过）、S（sprint 分支才强制）、
+  MW（master 上按设计跳过）。M / ML / UI / M-Python / M-Go / M-Java / M-Kotlin 在本仓库
+  没有对应输入（无 Stryker / 无 mock 策略需求 / 非 UI sprint / 无 py·go·java·kt 源）。
+
+### 4.3 上游欠账（本仓只记，不打补丁）
+
+以下条目**不是**本仓库代码的缺陷，而是 2026-12-17 实测到的 xp-gate 行为。按 §三.3
+「本仓只消费发布版」的口径，这里只记录、不修改，也不通过改本地安装来「修掉」。
+
+| # | 欠账 | 证据 | 影响 |
+|---|---|---|---|
+| I-1 | CLI Gate 3 崩溃（TDZ） | `gates/gate-3.ts:578` `Cannot access 'POWERSHELL_EXTENSIONS' before initialization`；`--all` 与该门单独跑 `--gates 3` 行为还不一致（单独跑它又 `SKIPPED - no PowerShell files to check`） | `check --all` 的 1 个 failed 恒由此而来，不能当代码问题 |
+| I-2 | CLI Gate 13 找不到适配器脚本 | `gate-13-compiler-strictness.sh not found`；脚本只装在 `~/.config/xp-gate/adapters/`，CLI 不解析该层 | CLI 读不到这道门的结果 |
+| I-3 | Gate 2 / Gate 4 对 `.ps1` 无解析 | jscpd 不支持 `.ps1`；Gate 4 无 PowerShell 检测器 | PowerShell 侧的重复代码与清洁原则**从未被检查** |
+| I-4 | CLI Gate 10 的 PSSA 多文件恒失败 | `buildPSScriptAnalyzerCommand` 把多个文件拼成 `-Path 'a.ps1','b.ps1'`，`-Path` 只接受单串 → `warnAnalyzerFailed`，降级 WARN 不阻断 | 本仓库 PowerShell 安全扫描在 CLI 侧不可用；提交侧走 semgrep |
+| I-5 | Gate 6 无 PowerShell 架构臂 | `gate-6-layers.sh` 没有 powershell 分支；本仓有 `tools/Test-PowerShellArchitecture.ps1` 但**未接进任何门禁**（只有测试引用它） | `architecture.yaml` 的 `powershell:` 分层只在测试里生效，不在门禁里强制 |
+| I-6 | Gate T 语言探测无 PowerShell 分支、读不了 Pester 的 JaCoCo | `lib/stage-split.sh` 的扩展名探测只到 cpp/rb 等；`xp_gate_read_coverage_artefact` 认 Cobertura `line-rate=` / Clover / LCOV / Go，**不认 JaCoCo `<counter type="LINE">`** | 对纯 PowerShell 仓库，Gate T 会在「测不到覆盖率」上变红——上游缺口，不能当成仓库没覆盖 |
+| I-7 | Gate T 先走 JS runner | 根 `package.json` 无 `test:coverage`、`node_modules/.bin/vitest` 存在 → 走 vitest → 读 `coverage/coverage-summary.json`，读到的是 TS 侧覆盖率 | 本仓库 push 上的覆盖率地板看的是 TS 子集，不是 PowerShell 的 |
+| I-8 | Gate 5 的 `coverage.xml` 无过期守卫 | `_gate5_coverage_usable` 只校验 `coverage/coverage-summary.json` / `coverage-final.json` 的 mtime，`coverage.xml` 没有对应检查 | 一份旧的覆盖率文件在形态上可以当「新鲜」 |
+| I-9 | `xp-gate gate-coverage` 是陈旧快照 | 它按提交戳，当前停在 `bd699ba`，不是 HEAD | 不能拿它的 `PASS/DEBT` 当当前结论 |
+| I-10 | pre-push doc-only 报告写 `skip_reason: reason_not_recorded` | 见 4.2.3 | 报告自身不能区分「没跑」与「跑了通过」 |
+| I-11 | Gate 12c 的 checker 缺失 | 12c 需要 `scripts/check-no-npx-probe.sh`，本仓库没有（也不该有，那是 xp-gate 自己的脚本） | 在触发时是 `checker_missing` SKIP，不是通过 |
+
+### 4.4 Gate 11 的证据质量问题（本仓侧，记录但不改结论）
+
+本仓库 `.sprint-state/` 里那份 sprint（`sprint-2026-10-01-01`，phase 6、status completed）
+的 `delphi-reviewed.json` 是 `verdict: APPROVED`，但 `consensus_ratio: 0.0`、`converged: false`、
+`approved_expert_count: 0`，三位专家给的其实是 `REQUEST_CHANGES`；文件自己的注里写了
+「sprint-gate.sh 只认 verdict == 'APPROVED' 这个字面量，没有表示『记录了异议』的形态」。
+
+所以 Gate 11 的 `PASS` 在本仓库的语义是「文件上写着 APPROVED、sprint-gate 认了」，
+**不是**「三位专家真的批准了」。这条按「内部质量欠账」记：要么补一次真正的共识，
+要么把该 sprint 显式收尾、清掉 `.sprint-state/`。
+
+### 4.5 未测 / 没拿到证据的维度（欠账，不是通过）
+
+- **改动真实 `.ps1` 的提交**：`Gate 1 / 3 / 5` 在「改 .ps1」时的 PASS 证据本轮**没有**
+  （最近一次提交是 docs-only）。要补，需要一次真正的代码提交（非 `--no-verify`），
+  最好在非 master 分支上做（`XP_GATE_ONLY_GATE` 在受保护分支会被拦）。
+- **pre-push 的非文档推送**：`Gate T / MP / 10 / S / MW` 的实体证据本轮没有；
+  doc-only 推送让它们全部 SKIP。
+- **`coverage.xml` 是 2026-12-09 的产物**（mtime 12-09 16:14，JaCoCo，report-level LINE
+  = 673 missed / 3370 covered）。它未被本轮改动刷新；「这份覆盖率描述的是哪个 commit」
+  需要下一次带覆盖率的 Pester 运行来重新确认。
+- **`.xp-gate/audit.jsonl` 里 61 条没有 `source` 字段**（手跑 CLI 造成，`xp-gate audit --stats`
+  的 total anomalies 43 里有一部分来自它）——审计账本自身的来源标注不完整。
+
+> **结论口径**：内部质量当前**不达标**。上面的欠账里既有本仓要补的证据（4.5），
+> 也有只能由上游修的（4.3）；不能把 `check --all` 的 9/10 或 doc-only 报告的
+> `verdict: PARTIAL` 当成达标。
