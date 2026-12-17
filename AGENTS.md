@@ -642,6 +642,71 @@ It 'Works against real registry data' {
 
 ---
 
+## 质量口径：内部质量与外部质量（2026-12-17）
+
+本项目有两个各自独立、**分开记账**的质量概念。它们回答的问题不同，清零条件不同，
+治理手段也不同；一个概念达标不代表另一个达标，**不得互相折抵**。
+
+| | 内部质量 | 外部质量 |
+|---|---|---|
+| 定义 | 仓库中的代码符合 **xp-gate 所有质量门禁**的要求 | 仓库**没有 open issue 和已知的遗留问题** |
+| 回答 | 「门禁跑完是不是全绿」 | 「有没有挂着的未修事项」 |
+| 清零判据 | 所有门禁 PASS，没有触发失败的 gate，新增项为零 | GitHub 上 open issue（含 PR / Discussion / Dependabot）为零，且「已知限制」里没有「待修未修」的条目 |
+| 欠账记账 | 标 `quality-internal` 的 open issue | 标 `quality-external` / `known-limitation` 的 open issue 或记录 |
+| 谁负责清 | 改代码 / 补测试 / 修门禁 | 关 issue / 修掉限制 / 在文档里显式改判为「永久接受」并说明理由 |
+| 失效信号 | 门禁失败、新 `WARN`、新 `BLOCK`、CI 红 | open issue > 0；「已知限制」里出现新的待修项 |
+
+### 内部质量的四个硬要求
+
+按 `docs/gate-operations.md` 的判据，以下条件**同时成立**才算内部质量达标；缺一即为欠账：
+
+1. **全部 xp-gate 质量门禁 PASS**。**门禁分两套入口**：`xp-gate check . --all` 只跑
+   CLI 可调用的门禁（常见 10 道），**pre-commit 钩子另跑一批**（版本不同，数量也不同）。
+   两套都要看，只看其中一套的「已通过」是假绿——`check --all` 看不到的那些门禁，
+   正是 `2026-12-09` 那次 Gate 6 把合法组合根 import 报成违规的盲区。
+2. **两引擎实跑 0 失败**：PowerShell 5.1 与 pwsh 7 各跑一遍 Pester，**串行**（陷阱 12 / 并发互污染）。
+3. **PSScriptAnalyzer 带设置文件 0 findings**；按 `.xp-gate-powershell-analysis-paths`
+   的权威范围，不要裸跑（会多出 `PSReviewUnusedParameter`）。
+4. **门禁自身没降级**：没有「SKIP 被当 PASS」「WARN 被忽略」；**引用证据必须读该门禁段自己的输出行**，
+   只看汇总会把 SKIP / SKIP-as-PASS / 真 PASS 混成一个 PASS（见陷阱 14 旁的教训）。
+
+缺 `pwsh` / 缺工具 / 上游适配器缺失导致的 SKIP，**不是**内部质量达标，只是「该维度未测」——
+按 §1.5 与 `docs/gate-operations.md` 的诚实口径如实记为欠账，不得报成通过。
+
+### 外部质量的清单与边界
+
+1. **GitHub open issue 为零**（含 PR / Discussion / Dependabot 告警）：
+   `gh issue list --state open`、`gh pr list --state open` 均为空。
+2. **没有「已知的遗留问题」**：`已知限制` 与 `CHANGELOG` 的「仍然未解决」是**记录**，
+   不等于**接受**。外部质量要回答的是「还有没有未修的已知事项」：
+   - 会修 → 开 issue，标 `quality-external` / `known-limitation`，计入外部质量欠账；
+   - 不会修 → 在「已知限制」里显式改判为「永久接受」并写**为何接受**（为什么没有不修会死人的后果）；
+   - **升级依赖 / 门禁的影响要单独列一项**：xp-gate 的 SKIP、适配器缺口、工具缺席属于「该维度未测」，
+     按内部口径（§上方）记为欠账，不能被外部质量的「issue 清零」覆盖掉。
+3. **文档与代码的已知不一致**（如某条限制已被实现、文档仍写「不支持」）同样计入外部质量欠账，
+   且它通常与内部质量的测试守卫脱钩——`docs/README.md` 明说本目录靠人守。
+
+### 为什么分开记账
+
+- 内部质量是**可机器测量**的：门禁跑、测试跑、lint 跑；失败能定位到行/文件。
+- 外部质量是**可人工核对**的：issue 列表、限制清单；它不能被门禁代替，因为
+  「没人报 issue」不等于「没有已知缺陷」。
+- 二者**互相污染**是真实发生过的：某次门禁 SKIP 被汇总算成 PASS（内部质量假绿），
+  同时「证据缺口」在文档里被当成「已知限制」长期挂着（外部质量欠账被记录掩盖）。
+  所以「达标」必须分别断言，不能拿一方的绿灯替另一方背书。
+
+### 检查动作（两个概念共用）
+
+- 内部质量：`xp-gate check . --all`；再跑两引擎串行 Pester；再跑带设置文件的 PSScriptAnalyzer；
+  对照上述 4 条逐项核对（缺一项报「未测/欠账」，不得报「达标」）。
+- 外部质量：
+  `gh issue list --repo boyingliu01/windows-residual-cleaner --state open`；
+  `gh pr list --repo boyingliu01/windows-residual-cleaner --state open`；
+  通读 `已知限制` 与 `CHANGELOG` 的「仍然未解决」并逐条判定该条属于「已修 / 待修 / 永久接受」。
+- 巡检动作记录在对应的 commit / issue / `docs/audits/`；**「两个都达标」必须以两项分别成立为前提**。
+
+---
+
 ## 已知限制
 
 - **xp-gate 的代码不在本仓维护**：钩子、适配器与门禁逻辑一律归 xp-gate 项目；
