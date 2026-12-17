@@ -7,6 +7,69 @@ All notable changes to this project will be documented in this file.
 > （例如曾把 `setup.ps1` 不可插桩说成结构性限制）以「**更正**」附注标出，
 > 而不改写历史条目本身。
 
+## [1.4.15.4] - 2026-12-17
+
+### 文档：新增「质量口径：内部质量与外部质量」一节（AGENTS.md）
+
+内部质量 = 仓库代码符合 xp-gate 全部门禁；外部质量 = 没有 open issue 和已知遗留问题。
+两者分开记账、不得互相折抵；清零判据、欠账记账方式（`quality-internal` /
+`quality-external` / `known-limitation` 标签）、检查动作都写进 `AGENTS.md`
+（`## 质量口径：内部质量与外部质量（2026-12-17）`）。
+
+### 文档：门禁入口分工 + 2026-12-17 内部质量台账（docs/gate-operations.md §四）
+
+- §4.1 三套入口：`xp-gate check --all`（10 道 CLI）、pre-commit（16 键）、
+  pre-push（12 道）——只看其中一套的「已通过」是假绿。
+- §4.2 当次实测：CLI 9 passed / 1 failed / 3 not-applicable（failed 是 Gate 3 的
+  CLI 崩溃，见 I-1）；pre-commit doc-only 提交 `gatesPassed 3 / gatesTotal 13`。
+- §4.3 上游欠账 I-1..I-11（本仓只记、不打补丁，详见该节表格）。
+- §4.4 Gate 11 的证据质量问题（sprint 状态里 APPROVED 与共识 0 并存，如实记录）。
+- §4.5/4.6 未测维度与回归证据（真实 `.ps1` 提交、非文档推送尝试、双引擎 Pester、
+  PSSA、UI 实测数字）。
+- 结论口径：内部质量当前**不达标**——上游缺口（Gate 3 PowerShell 棘轮不可达、
+  Gate T 覆盖率是 TS 子集）无法在本仓库修掉，不能拿 9/10 或 PARTIAL 当达标。
+
+### 文档：外部质量台账（docs/audits/2026-12-17-external-quality-triage.md）
+
+- 巡检：open issue 0、open PR 0、Discussions 0、advisories 0、远端仅 master 分支、
+  TODO/FIXME 0、package 版本与 VERSION 一致。
+- `AGENTS.md` 已知限制 14 条逐条判为「永久接受 / 已实现机制说明」；CHANGELOG
+  「仍然未解决」各条同样复核。结论：**外部质量达标**（以 2026-12-17 巡检为准）。
+
+### 清理：移除 2026-12-17 证据跑留下的临时标记
+
+`setup.ps1` 第 2 行的「证据标记」注释与 `docs/README.md` 末尾的 HTML 注释是当时为拿
+门禁链证据加的临时编辑；本版删除二者，`setup.ps1` 恢复到与 `cef53cf` 逐字节一致，
+`Main` 回到第 2 行（与 `.xp-gate-powershell-ccn-baseline.json` 的 `line=2` 一致）。
+
+### 验收证据（2026-12-17 本轮实跑）
+
+- 真实 pre-commit 链（`git commit`）：`Overall Score: 10.0/10 effective`，
+  `5/13 ran, 8 skipped, verdict: PARTIAL`（改到 `.ps1` 的清理提交 4344702 的报告：
+  Gate 1 `✅ PASSED - PowerShell code quality (PSScriptAnalyzer).`、Gate 8
+  `✅ PASSED - No secrets detected.`、Gate 10 `✅ PASSED - No blocking vulnerabilities
+  (files scanned: 1)`、Gate 12 `✅ PASSED - No file hygiene issues detected.`）。
+- PowerShell 5.1 与 pwsh 7 **串行**全量 Pester：各 **922/922 passed**。
+- PSScriptAnalyzer（带 `PSScriptAnalyzerSettings.psd1`）三范围各 **0 findings**。
+- UI：`vitest run` 10 文件 **139/139**；`tsc --noEmit` rc=0；`eslint .` rc=0；
+  server vitest 45/45。
+- `xp-gate check . --all`：`9 passed / 1 failed / 3 not-applicable / 10 total`
+  （failed = Gate 3 的 CLI 崩溃，I-1）。
+
+### 上游限制（xp-gate 0.41.145，非本仓库缺陷，如实记录）
+
+见 `docs/gate-operations.md` §4.3 的 I-1..I-11 表：Gate 3 CLI 崩溃（I-1）、Gate 13
+适配器缺失（I-2）、Gate 2/4 无 PowerShell 解析器（I-3）、CLI Gate 10 PSSA 多文件
+恒失败（I-4）、Gate 6 无 PowerShell 架构臂（I-5）、Gate T 语言检测不含 PowerShell
+（I-6）、Gate T 先跑 vitest 导致覆盖率是 TS 子集（I-7）、`coverage.xml` 无 mtime
+新鲜度守卫（I-8）、`xp-gate gate-coverage` 快照过期（I-9）、pre-push 文档-only
+`skip_reason: reason_not_recorded`（I-10）、Gate 12c checker 缺失（I-11）。
+
+### 本次发布覆盖的版本
+
+本版覆盖 `v1.4.15.3`（2026-12-08）之后的全部变更（`cef53cf..` 起共 9 个提交：
+质量口径一节、门禁台账 §四、外部质量台账、证据跑与清理）。
+
 ## [1.4.15.3] - 2026-12-08
 
 ### 修复：Gate 6 架构门禁把同层 import 误判为违规（阻断提交，`check --all` 看不到）
