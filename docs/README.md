@@ -72,3 +72,5 @@ docs/
 - **改代码导致文档失真时，同一次提交改文档。** `tests/unit/doc-consistency.Tests.ps1`
   会检查 `AGENTS.md` 的结构数与实现一致，但**不会**检查本目录——这里靠人守。
 - 引用覆盖率/测试数之类的快照数字时，写「现跑现读」并给出命令，不要抄数字。
+
+<!-- evidence-run: 2026-12-17 internal-quality full-chain evidence -->
