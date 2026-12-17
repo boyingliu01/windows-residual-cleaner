@@ -791,6 +791,9 @@ It 'Works against real registry data' {
   判断口径：**「能被 dot-source」与「能被测试覆盖」在本项目是同一件事**。
   hermeticity 契约枚举 `references/scripts/*.ps1` + `tools/*.ps1` + `setup.ps1` 三处
   （见该文件 BeforeAll 的 `$script:HerdCandidates`）；新增脚本无论落在哪个目录，都会被穷举到。
+- **本节 14 条 `已知限制` 的外部质量改判（2026-12-17）**：逐条判为「永久接受」（或已实现机制
+  的说明），无一条「待修未修」——理由与巡检结果见
+  [`docs/audits/2026-12-17-external-quality-triage.md`](docs/audits/2026-12-17-external-quality-triage.md)。
 
 ---
 

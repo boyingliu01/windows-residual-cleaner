@@ -364,7 +364,7 @@ PATH 前缀，不要把适配器放进 `BASH_ENV`；也不要为它写 `.bashrc`
   JaCoCo，report-level LINE = 673 missed / 3370 covered，`sourcefile` 23 个）。
   但 Gate 5 的 `coverage.xml` 没有 mtime 新鲜度守卫（I-8），「这份文件描述的是哪个 commit」
   只能靠手读 mtime 与 sessioninfo 判断。
-- **`.xp-gate/audit.jsonl` 里 61 条没有 `source` 字段**（手跑 CLI 造成，`xp-gate audit --stats`
+- **`.xp-gate/audit.jsonl` 里 71 条没有 `source` 字段**（现数：111 行里 40 条有；2026-12-17 当天的手跑快照写的是 61 条，随后又新增了行）——手跑 CLI 造成（`xp-gate audit --stats`
   的 total anomalies 43 里有一部分来自它）——审计账本自身的来源标注不完整。
 
 ### 4.6 其余回归证据（2026-12-17，861ecdc 工作树）
