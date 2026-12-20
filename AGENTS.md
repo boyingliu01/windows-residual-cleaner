@@ -699,6 +699,8 @@ It 'Works against real registry data' {
 
 - 内部质量：`xp-gate check . --all`；再跑两引擎串行 Pester；再跑带设置文件的 PSScriptAnalyzer；
   对照上述 4 条逐项核对（缺一项报「未测/欠账」，不得报「达标」）。
+  push 阶段 Gate T 的全量回归与 PowerShell 覆盖率用 `npm run test:coverage` 现跑现读
+  （`tools/run-coverage.cjs`，同时是 Gate T 的仓库侧入口；它上报的才是 PowerShell 产品代码的覆盖率）。
 - 外部质量：
   `gh issue list --repo boyingliu01/windows-residual-cleaner --state open`；
   `gh pr list --repo boyingliu01/windows-residual-cleaner --state open`；
@@ -718,9 +720,13 @@ It 'Works against real registry data' {
   门禁的覆盖率口径、Gate 1/3 的坑、本机工具链与适配器行为，全部见
   [`docs/gate-operations.md`](docs/gate-operations.md)。
 - **根目录 `package.json` / `package-lock.json` 已入库**（`.gitignore` 用
-  `!package.json` / `!package-lock.json` 反忽略）。根清单只承载 Gate 5 根跑所需的最小
-  devDeps；`vitest.config.ts` 把范围限定在服务端（`ui/server/**`），与 `ui/package.json`
-  的 UI 工具链**职责不重叠**。改依赖请同时提交 `package-lock.json`。
+  `!package.json` / `!package-lock.json` 反忽略）。根清单承载 Gate 5 根跑所需的最小
+  devDeps，以及 push 阶段 Gate T 的 `test:coverage` 入口（`node tools/run-coverage.cjs`）：
+  它跑两套 JS 回归套件与带 JaCoCo 覆盖率的 PowerShell Pester 套件，只上报 PowerShell
+  产品代码的 LINE 覆盖率——xp-gate 自带的覆盖率产物读取器不认 JaCoCo（见
+  `docs/gate-operations.md` §4.3 I-6/I-7）。`vitest.config.ts` 把范围限定在服务端
+  （`ui/server/**`），与 `ui/package.json` 的 UI 工具链**职责不重叠**。改依赖请同时提交
+  `package-lock.json`。
   `package.json` 的 `version` 必须与根 `VERSION` 逐字一致（xp-gate Gate 0 的
   version-consistency 检查，2026-11-18 起）：该检查把「文件存在但没有 `version` 字段」
   也判为漂移，而本文此前写的是「根清单只承载 devDeps」。所以**每次 bump `VERSION`

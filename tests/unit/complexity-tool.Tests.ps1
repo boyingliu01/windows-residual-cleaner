@@ -266,6 +266,73 @@ process.exit(misses.length === 0 ? 0 : 1);
         $tracked | Should -Not -BeNullOrEmpty
     }
 
+    It '真实产品脚本相对棘轮基线没有新增或变复杂的函数（Gate 3 PowerShell 臂的仓库侧守卫）' {
+        # 2026-12-17：PROJECT_LANG=typescript 的混合语言仓库里 Gate 3 只走 lizard 臂，
+        # PowerShell 棘轮那一臂够不着（docs/gate-operations.md §4.3 I-1/I-5）。这条用例
+        # 把同一棘轮搬进 Pester 套件：用 Gate 3 实际调用的那支测量器（xp-gate 安装里的
+        # hooks/lib/Measure-PowerShellComplexity.ps1；本仓 tools/ 下那份与它口径不同——
+        # 2026-10-26 实测 clean-residuals.ps1 Main 为 143 vs 139），重新测量全部产品
+        # 脚本，要求没有基线外的函数、也没有函数比基线更复杂。基线更新只能通过
+        # tools/Update-ComplexityBaseline.ps1 的显式提交完成。
+        if ($PSVersionTable.PSVersion.Major -lt 7) {
+            Set-ItResult -Skipped -Because 'Gate 3 的测量器（xp-gate hooks/lib）用了 pwsh 7 独有的 TernaryExpressionAst，PS 5.1 上跑不起来；该棘轮由 pwsh 7（Gate 5 的引擎）强制执行'
+            return
+        }
+        $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
+        $measure = $null
+        $git = Get-Command git -ErrorAction SilentlyContinue
+        if ($git) {
+            $hooksRel = & git -C $root config --get core.hooksPath 2>$null
+            if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($hooksRel)) {
+                $hooks = [string]$hooksRel
+                if (-not [System.IO.Path]::IsPathRooted($hooks)) { $hooks = Join-Path $root $hooks }
+                $candidate = Join-Path $hooks 'lib/Measure-PowerShellComplexity.ps1'
+                if (Test-Path -LiteralPath $candidate) { $measure = $candidate }
+            }
+        }
+        if (-not $measure) {
+            $candidate = Join-Path $HOME '.config/xp-gate/hooks/lib/Measure-PowerShellComplexity.ps1'
+            if (Test-Path -LiteralPath $candidate) { $measure = $candidate }
+        }
+        if (-not $measure) { Set-ItResult -Skipped -Because 'xp-gate hooks 未安装，无法用与 Gate 3 相同的测量器复算棘轮'; return }
+
+        $scope = @()
+        foreach ($entry in (Get-Content -LiteralPath (Join-Path $root '.xp-gate-powershell-analysis-paths'))) {
+            $line = $entry.Trim()
+            if (-not $line -or $line.StartsWith('#')) { continue }
+            $full = Join-Path $root $line
+            if (Test-Path -LiteralPath $full -PathType Container) {
+                $scope += @(Get-ChildItem -LiteralPath $full -Recurse -Filter '*.ps1' -File |
+                    Where-Object { $_.Name -notlike '*.Tests.ps1' } | ForEach-Object { $_.FullName })
+            } elseif (Test-Path -LiteralPath $full) { $scope += $full }
+        }
+        $scope.Count | Should -BeGreaterThan 0 -Because '.xp-gate-powershell-analysis-paths 没给出任何产品脚本，棘轮没有可测对象'
+
+        $baseline = Get-Content -LiteralPath (Join-Path $root '.xp-gate-powershell-ccn-baseline.json') -Raw | ConvertFrom-Json
+        $known = @{}
+        foreach ($e in @($baseline.entries)) {
+            $known[(($e.file -replace '\\', '/') + '::' + $e.name)] = [int]$e.ccn
+        }
+        $out = @(& $measure -Path $scope -Threshold 1 2>&1)
+        $violations = @()
+        $measured = 0
+        foreach ($line in $out) {
+            if ($line -notmatch '^OVER (.+):(\d+) (\S+) ccn=(\d+)$') { continue }
+            $measured++
+            $rel = ([string]$Matches[1] -replace '\\', '/')
+            $rootSlash = $root -replace '\\', '/'
+            if ($rel.StartsWith($rootSlash + '/', [System.StringComparison]::OrdinalIgnoreCase)) {
+                $rel = $rel.Substring($rootSlash.Length + 1)
+            } else { $rel = $rel -replace '^\./', '' }
+            $key = $rel + '::' + $Matches[3]
+            $ccn = [int]$Matches[4]
+            if (-not $known.ContainsKey($key)) { $violations += "NEW $key ccn=$ccn"; continue }
+            if ($ccn -gt $known[$key]) { $violations += "REGRESSION $key $($known[$key])->$ccn" }
+        }
+        $measured | Should -BeGreaterThan 0 -Because '测量器没有给出任何 OVER 行说明它根本没解析产品脚本'
+        $violations | Should -BeNullOrEmpty -Because ("PowerShell 复杂度棘轮被违反（Gate 3 PowerShell 臂在混合语言仓库里不可达，这条用例就是它的替身）：`n" + ($violations -join "`n") + "`n若无心升级基线，请先重构；确需更新基线请显式运行 tools/Update-ComplexityBaseline.ps1 并提交。")
+    }
+
     It '无分支函数的 CCN 恰为 1' {
         $f = New-TempScript @'
 function F { return 42 }

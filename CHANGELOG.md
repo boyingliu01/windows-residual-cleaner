@@ -7,6 +7,67 @@ All notable changes to this project will be documented in this file.
 > （例如曾把 `setup.ps1` 不可插桩说成结构性限制）以「**更正**」附注标出，
 > 而不改写历史条目本身。
 
+## [1.4.15.5] - 2026-12-17
+
+### 修复：Gate T 的 push 阶段覆盖率改读 PowerShell 产品代码（I-6/I-7 本仓侧）
+
+- 根 `package.json` 新增 `test:coverage` → `tools/run-coverage.cjs`：按 xp-gate PowerShell
+  适配器相同的发现/剪枝规则跑 Pester（JaCoCo `coverage.xml`），同时跑根 vitest（server）与
+  `ui/` vitest；清掉可能残留的 `coverage/coverage-summary.json` / `coverage-final.json`，只把
+  PowerShell 产品代码的 LINE 覆盖率打印成 Gate T 表格回退认识的 `Total | <pct> | ...` 行。
+- 此前 Gate T 走 vitest，读到的是 TS 子集覆盖率（上一版实测 88.03%）；现在覆盖率地板看的是
+  PowerShell 产品代码（本轮实测 `missed=673 covered=3370` → 83.35%，floor 80%）。
+- 新增 `tests/unit/coverage-runner.Tests.ps1` 守卫根 `test:coverage` 声明、runner 的 JaCoCo
+  读取契约与两套 JS 回归套件都在入口内。
+
+### 清理：Gate 11 的陈旧 sprint 证据
+
+- `sprint-2026-10-01-01` 已收尾，`.sprint-state/` 从仓库根清掉（gitignored，归档在仓库外临时
+  目录）。`sprint-gate.sh --pre-commit` 现输出 `{"decision":"skip","reason":"not a sprint project"}`，
+  Gate 11 如实记为 SKIP，不再把「verdict 字面量 APPROVED、共识 0」当作 PASS。
+
+### 新增：PowerShell 复杂度棘轮的仓库侧守卫
+
+- `tests/unit/complexity-tool.Tests.ps1` 新增用例：用 Gate 3 实际调用的 xp-gate
+  `hooks/lib/Measure-PowerShellComplexity.ps1`（`-Threshold 1`）重测全部产品脚本，对比
+  `.xp-gate-powershell-ccn-baseline.json`，要求无新增/更复杂函数；xp-gate hooks 未安装时
+  SKIP 并写明原因；测量器用了 pwsh 7 独有类型，PS 5.1 上该用例如实 SKIP，棘轮由 pwsh 7
+  （Gate 5 的引擎）强制执行。Gate 3 PowerShell 臂在混合语言仓库里的上游缺口（I-1/I-5）
+  不因此消失。
+
+### 文档：内部质量台账同步（docs/gate-operations.md §4.7、AGENTS.md）
+
+- §4.3 I-7 标注本仓侧已由 `test:coverage` 接管；§4.4 记为已清掉 sprint；新增 §4.7 记录
+  本轮修复与复测；AGENTS.md 已知限制补充根清单的 `test:coverage` 契约，检查动作补上
+  `npm run test:coverage`。
+
+### 验收证据（2026-12-17 晚本轮实跑）
+
+- `npm run test:coverage`：server 套件通过、UI 套件通过、Pester `passed=922 failed=0
+  total=922`（新增守卫用例之前的实跑）；PowerShell LINE `missed=673 covered=3370` =
+  **83.35%**（floor 80%）。
+- 双引擎 Pester 串行：PowerShell 5.1 `Tests Passed: 925, Failed: 0, Skipped: 1`（跳过的
+  是使用 pwsh 7 独有类型的复杂度棘轮用例）；pwsh 7 `Tests Passed: 926, Failed: 0`。
+- PSScriptAnalyzer（带 `PSScriptAnalyzerSettings.psd1`）：`references/scripts`、`setup.ps1`、
+  `tools` 各 **0 findings**。
+- UI：`tsc --noEmit` rc=0；`eslint .` rc=0。
+- `xp-gate check . --all`：`9 passed / 1 failed / 3 not-applicable / 10 total`（failed 仍是
+  Gate 3 的 CLI 崩溃，I-1）。
+
+### 上游限制（xp-gate 0.41.145，非本仓库缺陷，如实记录）
+
+`docs/gate-operations.md` §4.3 的 I-1..I-11 中，I-6/I-7 的本仓侧已由 `test:coverage` 绕过，
+其余上游欠账不变：Gate 3 CLI 崩溃（I-1）、Gate 13 适配器缺失（I-2）、Gate 2/4 无
+PowerShell 解析器（I-3）、CLI Gate 10 PSSA 多文件恒失败（I-4）、Gate 6 无 PowerShell
+架构臂（I-5）、`coverage.xml` 无 mtime 新鲜度守卫（I-8）、`xp-gate gate-coverage` 快照过期
+（I-9）、pre-push 文档-only `skip_reason: reason_not_recorded`（I-10）、Gate 12c checker
+缺失（I-11）。**内部质量结论仍为不达标**。
+
+### 本次发布覆盖的版本
+
+本版覆盖 `v1.4.15.4`（2026-12-17）之后的全部变更：Gate T 覆盖率入口、Gate 11 sprint
+清理、复杂度棘轮守卫与对应文档。
+
 ## [1.4.15.4] - 2026-12-17
 
 ### 文档：新增「质量口径：内部质量与外部质量」一节（AGENTS.md）

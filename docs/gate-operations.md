@@ -307,7 +307,7 @@ PATH 前缀，不要把适配器放进 `BASH_ENV`；也不要为它写 `.bashrc`
 | I-4 | CLI Gate 10 的 PSSA 多文件恒失败 | `buildPSScriptAnalyzerCommand` 把多个文件拼成 `-Path 'a.ps1','b.ps1'`，`-Path` 只接受单串 → `warnAnalyzerFailed`，降级 WARN 不阻断 | 本仓库 PowerShell 安全扫描在 CLI 侧不可用；提交侧走 semgrep |
 | I-5 | Gate 6 无 PowerShell 架构臂 | `gate-6-layers.sh` 没有 powershell 分支；本仓有 `tools/Test-PowerShellArchitecture.ps1` 但**未接进任何门禁**（只有测试引用它） | `architecture.yaml` 的 `powershell:` 分层只在测试里生效，不在门禁里强制 |
 | I-6 | Gate T 语言探测无 PowerShell 分支、读不了 Pester 的 JaCoCo | `lib/stage-split.sh` 的扩展名探测只到 cpp/rb 等；`xp_gate_read_coverage_artefact` 认 Cobertura `line-rate=` / Clover / LCOV / Go，**不认 JaCoCo `<counter type="LINE">`** | 对纯 PowerShell 仓库，Gate T 会在「测不到覆盖率」上变红——上游缺口，不能当成仓库没覆盖 |
-| I-7 | Gate T 先走 JS runner | 根 `package.json` 无 `test:coverage`、`node_modules/.bin/vitest` 存在 → 走 vitest → 读 `coverage/coverage-summary.json`，读到的是 TS 侧覆盖率 | 本仓库 push 上的覆盖率地板看的是 TS 子集，不是 PowerShell 的 |
+| I-7 | Gate T 先走 JS runner | 根 `package.json` 无 `test:coverage`、`node_modules/.bin/vitest` 存在 → 走 vitest → 读 `coverage/coverage-summary.json`，读到的是 TS 侧覆盖率 | 本仓库 push 上的覆盖率地板看的是 TS 子集，不是 PowerShell 的（2026-12-17 晚本仓已加根 `test:coverage`，见 §4.7；该行保留为上游行为记录） |
 | I-8 | Gate 5 的 `coverage.xml` 无过期守卫 | `_gate5_coverage_usable` 只校验 `coverage/coverage-summary.json` / `coverage-final.json` 的 mtime，`coverage.xml` 没有对应检查 | 一份旧的覆盖率文件在形态上可以当「新鲜」 |
 | I-9 | `xp-gate gate-coverage` 是陈旧快照 | 它按提交戳，当前停在 `bd699ba`，不是 HEAD | 不能拿它的 `PASS/DEBT` 当当前结论 |
 | I-10 | pre-push doc-only 报告写 `skip_reason: reason_not_recorded` | 见 4.2.3 | 报告自身不能区分「没跑」与「跑了通过」 |
@@ -323,6 +323,11 @@ PATH 前缀，不要把适配器放进 `BASH_ENV`；也不要为它写 `.bashrc`
 所以 Gate 11 的 `PASS` 在本仓库的语义是「文件上写着 APPROVED、sprint-gate 认了」，
 **不是**「三位专家真的批准了」。这条按「内部质量欠账」记：要么补一次真正的共识，
 要么把该 sprint 显式收尾、清掉 `.sprint-state/`。
+
+**2026-12-17 晚处理**：按后一条处理——该 sprint 已收尾，`.sprint-state/` 已从仓库根清掉
+（归档到仓库外的临时目录，不在工作树内）。清掉后 `sprint-gate.sh --pre-commit` 输出
+`{"decision":"skip","reason":"not a sprint project"}`，Gate 11 如实记为 **SKIP**；不再有
+「verdict 字面量 APPROVED、共识 0」撑出来的 PASS。见 §4.7。
 
 ### 4.5 未测 / 没拿到证据的维度（欠账，不是通过）
 
@@ -382,3 +387,32 @@ PATH 前缀，不要把适配器放进 `BASH_ENV`；也不要为它写 `.bashrc`
 > 混合语言仓库里只走 lizard 臂（PowerShell 棘轮不可达）；Gate T 的覆盖率数字是 TS 子集。
 > 4.3 的上游欠账本仓不能修；因此不能把 `check --all` 的 9/10、doc-only 报告的
 > `verdict: PARTIAL`，或本次 861ecdc 报告的 `verdict: PARTIAL` 当成达标。
+
+### 4.7 2026-12-17 晚：本仓可控项的修复与复测
+
+只改本仓能负责的部分（§三.3：不 vendored xp-gate、不打下游补丁；I-1..I-5、I-8..I-11
+仍是上游欠账，结论见文末）。
+
+- **Gate T 覆盖率口径（I-6/I-7 的本仓侧）**：根 `package.json` 新增 `test:coverage` →
+  `tools/run-coverage.cjs`。它按 xp-gate PowerShell 适配器同样的发现/剪枝规则跑 PowerShell
+  Pester（JaCoCo 输出 `coverage.xml`），同时跑根 vitest（server）与 `ui/` vitest，最后清掉
+  可能残留的 `coverage/coverage-summary.json` / `coverage-final.json`，只打印 PowerShell
+  产品代码的 LINE 覆盖率供 Gate T 的表格回退读取。实测：Pester `passed=922 failed=0
+  total=922`；PowerShell LINE `missed=673 covered=3370` → **83.35%**（floor 80%）；
+  server 与 UI 套件均通过。I-6 的上游读取器缺口仍在（不认 JaCoCo），本仓靠自己的 runner
+  绕开它，I-7 的「先走 vitest」不再适用于本仓库。
+- **Gate 11 证据（§4.4）**：`.sprint-state/` 已清掉，Gate 11 从「假 PASS」改为如实 SKIP。
+- **PowerShell 侧守卫**：
+  - CCN 棘轮：`tests/unit/complexity-tool.Tests.ps1` 新增用例，用 Gate 3 实际使用的
+    xp-gate `hooks/lib/Measure-PowerShellComplexity.ps1` 与 `-Threshold 1` 重测全部产品
+    脚本，对比 `.xp-gate-powershell-ccn-baseline.json`，要求无新增/变复杂函数（本机实测
+    171 个 OVER 函数全部命中基线、0 违规；xp-gate hooks 未安装时 SKIP 并写明原因）。
+    Gate 3 的 PowerShell 臂在混合语言仓库仍不可达（I-1/I-5 原样记录）。
+  - 架构：`tests/unit/architecture-check.Tests.ps1` 的「真实仓库：分层能解析、边能找出、
+    无违规」用例本来就在 Pester 套件里，Gate 5/CI 会跑；Gate 6 自身仍没有 PowerShell 臂（I-5）。
+  - 重复代码/清洁原则（I-3）仍无仓库侧检测器；Gate 1 的 PSSA 与 Gate 5 的 Pester 仍在。
+- **新增守卫用例**：`tests/unit/coverage-runner.Tests.ps1` 钉住根 `package.json` 的
+  `test:coverage` 声明、runner 读 `type="LINE"`/`missed=` 的 JaCoCo 字段、以及两套 JS 套件
+  都在回归范围内。
+- **复测结论**：本仓可控项已修；上游 I-1..I-5、I-8..I-11 仍在，内部质量仍不满足四硬要求，
+  结论继续是**不达标**（详见 §4.6 口径）。
