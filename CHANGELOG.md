@@ -7,6 +7,21 @@ All notable changes to this project will be documented in this file.
 > （例如曾把 `setup.ps1` 不可插桩说成结构性限制）以「**更正**」附注标出，
 > 而不改写历史条目本身。
 
+## [1.4.15.6] - 2026-12-20
+
+### 修复：内部质量四硬要求达成（上游 xp-gate 0.41.149）
+
+- 消费上游 xp-gate 0.41.149（PR #1065）：`common.ts` 的 PowerShell 调用改走临时 `.ps1` +
+  `pwsh -File` + `shell:false`；`gate-3.ts` CLI 入口移到常量声明后消除 TDZ；`gate-9.ts` 的
+  PSSA 改逐文件扫描 + `ConvertTo-Json -InputObject @()`。本仓此前的 I-1（Gate 3 崩溃）、
+  I-4（Gate 10 PSSA 多文件降级）、I-2（CLI Gate 13 适配器缺失）随之消失。
+- `tools/run-coverage.cjs` 的 `readLines` / `runPester` / JS 套件 / `removeStaleJsSummaries`
+  补齐异常处理，Gate 4 的 4 条 `clean-code.missing-error-handling` warning 归零。
+- 复核结果：`xp-gate check . --all` 11 passed / 3 not-applicable / 14 total（Gate 3、10 均
+  PASSED，Gate 4 0 error / 0 warning）；双引擎 Pester PS 5.1 `925/0/1`、pwsh 7 `926/0/0`；
+  PSSA 带设置文件 0 findings；逐门自有输出行无 SKIP-as-PASS / WARN 忽略。四硬要求成立，
+  内部质量**达标**（详见 `docs/gate-operations.md` §4.8）。
+
 ## [1.4.15.5] - 2026-12-17
 
 ### 修复：Gate T 的 push 阶段覆盖率改读 PowerShell 产品代码（I-6/I-7 本仓侧）

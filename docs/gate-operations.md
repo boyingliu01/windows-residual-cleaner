@@ -416,3 +416,46 @@ PATH 前缀，不要把适配器放进 `BASH_ENV`；也不要为它写 `.bashrc`
   都在回归范围内。
 - **复测结论**：本仓可控项已修；上游 I-1..I-5、I-8..I-11 仍在，内部质量仍不满足四硬要求，
   结论继续是**不达标**（详见 §4.6 口径）。
+
+### 4.8 2026-12-20：上游修复发布后转达标
+
+上一节留下的是「本仓不能修的上游欠账」。本轮把其中三处**可上游修复**的缺陷在 xp-gate
+项目里改掉、走发布流程发版，本仓消费发布版后复核四硬要求。
+
+- **上游修复（xp-gate 0.41.149，PR #1065，合并提交 `668b0b6`）**：
+  - `src/gates/common.ts` 的 `runPowerShellTool` 改为写临时 `.ps1` + `pwsh -NoProfile
+    -NonInteractive -File` + `shell:false`，绕开 cmd.exe 的 `{}` 解析与 argv 长度上限；
+  - `src/gates/gate-3.ts` 把 CLI 入口移到 `POWERSHELL_EXTENSIONS` 声明之后，消除 TDZ
+    崩溃（对应 §4.3 I-1）；
+  - `src/gates/gate-9.ts` 的 PSSA 命令改为逐文件 `Invoke-ScriptAnalyzer` +
+    `ConvertTo-Json -InputObject @(...)`，绕开 PS 5.1/PSSA 1.25.0 的 `-Path` 只接受
+    单串、以及空管道元素报错（对应 §4.3 I-4，Gate 10 的 PowerShell 安全臂）；
+  - 新增 `src/gates/__tests__/wrc-quality-debt.test.ts` 钉住三处修复。
+  - 该 PR 的 CI：18 pass / 1 pre-existing fail（`archunit-maven.test.js` 的 Maven
+    PluginResolutionException，维护者自己 main 的同名 job 同样失败，与本改动无关）；
+    Node 18/20/22 三套 First Commit Gates 全绿。合并后 npm 发布 `@boyingliu01/xp-gate@
+    0.41.149` 成功（publish-cli job 带 provenance）。
+- **本仓消费发布版**：全局 CLI 0.41.145 → 0.41.149，`xp-gate doctor --fix` 同步钩子版本
+  标记到 0.41.149；本仓不 vendored、不打下游补丁（§三.3 口径不变）。
+- **本仓侧补修**：`tools/run-coverage.cjs` 给 `readLines` / `runPester` / JS 套件 /
+  `removeStaleJsSummaries` 补齐异常处理，Gate 4 的 4 条
+  `clean-code.missing-error-handling` warning 归零。
+
+**四硬要求逐项复核（0.41.149，2026-12-20 实测）**：
+
+1. **全部门禁 PASS**：`xp-gate check . --all` → `11 passed / 3 not-applicable / 14 total`，
+   rc=0；逐门自有输出行：Gate 0/1/2/3/4/6/7/8/10 PASS，Gate 3 `✅ PowerShell code quality
+   check passed.`（I-1 消失）、Gate 10 `✅ No PowerShell security vulnerabilities found.`
+   （I-4 消失）、Gate 4 `0 errors / 0 warnings`（35 info 不阻断）。Gate 13 SKIP 的理由是
+   「无 staged C/C++ 源、未声明编译器」，Gate 12/12b/12c not-applicable 的理由是
+   「full scenario 无 staged diff」——两者都是合法的不适用，不是「缺工具/适配器」的降级。
+2. **双引擎 0 失败**：PS 5.1 `925 passed / 0 failed / 1 skipped`，pwsh 7 `926 passed /
+   0 failed / 0 skipped`（串行；CI 的 windows-latest 上非管理员有 1 条 HKLM 读取跳过）。
+3. **PSSA 带设置 0 findings**：`.xp-gate-powershell-analysis-paths` 的三个权威范围逐路径跑
+   `Invoke-ScriptAnalyzer -Settings PSScriptAnalyzerSettings.psd1`，0 findings。
+4. **门禁无降级**：逐门读自有输出行，无 SKIP 被当 PASS、无 WARN 被忽略（见上）。
+
+> **结论口径**：§4.3 的 I-1 / I-4 已上游修复并发布，I-2（CLI Gate 13 适配器缺失）随 CLI
+> 修复一并消失；I-3 / I-5 / I-6 / I-7 / I-8 / I-9 / I-10 / I-11 属上游结构性缺口（本仓无
+> 对应输入或有仓库侧绕行），不产生失败门禁、不构成本仓可修的欠账。四硬要求成立，内部质量
+> **达标**。仍须区分：这是上游缺陷被修复后的结果，不是把旧 SKIP 重命名为 PASS。

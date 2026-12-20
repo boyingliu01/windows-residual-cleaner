@@ -66,12 +66,19 @@ for (const line of readLines('.xp-gate-powershell-prune-dirs')) {
 function readLines(relPath) {
   const full = path.join(ROOT, relPath);
   if (!fs.existsSync(full)) return [];
-  return fs
-    .readFileSync(full, 'utf8')
-    .replace(/^\uFEFF/, '')
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line && !line.startsWith('#'));
+  try {
+    return fs
+      .readFileSync(full, 'utf8')
+      .replace(/^\uFEFF/, '')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith('#'));
+  } catch (err) {
+    // An unreadable prune-list must never silently widen the coverage scope
+    // (that would change the denominator the gate reports).
+    console.error(`cannot read ${relPath}: ${err.message}`);
+    return [];
+  }
 }
 
 function readDir(dirRel) {
@@ -159,28 +166,33 @@ function finishRun(label, res) {
 
 function runPester(tests, sources) {
   const manifest = path.join(MANIFEST_DIR, 'manifest.json');
-  fs.writeFileSync(manifest, JSON.stringify({ tests, sources, coverageXml: COVERAGE_XML }));
   const runner = path.join(MANIFEST_DIR, 'run-pester.ps1');
-  fs.writeFileSync(
-    runner,
-    [
-      'param([string]$ManifestPath)',
-      "$m = [System.IO.File]::ReadAllText($ManifestPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json",
-      '$cfg = New-PesterConfiguration',
-      '$cfg.Run.Path = @($m.tests)',
-      '$cfg.Run.PassThru = $true',
-      "$cfg.Output.Verbosity = 'Minimal'",
-      '$cfg.CodeCoverage.Enabled = $true',
-      '$cfg.CodeCoverage.Path = @($m.sources)',
-      "$cfg.CodeCoverage.OutputFormat = 'JaCoCo'",
-      '$cfg.CodeCoverage.OutputPath = $m.coverageXml',
-      '$results = Invoke-Pester -Configuration $cfg',
-      'Write-Host ("PESTER_RESULT passed={0} failed={1} total={2}" -f $results.PassedCount, $results.FailedCount, $results.TotalCount)',
-      'if ($results.FailedCount -gt 0) { exit 1 }',
-      'exit 0',
-      '',
-    ].join('\n')
-  );
+  try {
+    fs.writeFileSync(manifest, JSON.stringify({ tests, sources, coverageXml: COVERAGE_XML }));
+    fs.writeFileSync(
+      runner,
+      [
+        'param([string]$ManifestPath)',
+        "$m = [System.IO.File]::ReadAllText($ManifestPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json",
+        '$cfg = New-PesterConfiguration',
+        '$cfg.Run.Path = @($m.tests)',
+        '$cfg.Run.PassThru = $true',
+        "$cfg.Output.Verbosity = 'Minimal'",
+        '$cfg.CodeCoverage.Enabled = $true',
+        '$cfg.CodeCoverage.Path = @($m.sources)',
+        "$cfg.CodeCoverage.OutputFormat = 'JaCoCo'",
+        '$cfg.CodeCoverage.OutputPath = $m.coverageXml',
+        '$results = Invoke-Pester -Configuration $cfg',
+        'Write-Host ("PESTER_RESULT passed={0} failed={1} total={2}" -f $results.PassedCount, $results.FailedCount, $results.TotalCount)',
+        'if ($results.FailedCount -gt 0) { exit 1 }',
+        'exit 0',
+        '',
+      ].join('\n')
+    );
+  } catch (err) {
+    console.error(`cannot prepare PowerShell suite fixtures: ${err.message}`);
+    process.exit(1);
+  }
   const res = finishRun(
     'PowerShell suite',
     spawnSync(
@@ -225,7 +237,14 @@ function runJsSuite(label, scriptPath, cwd) {
     console.error(`${label}: runner not found at ${scriptPath}`);
     process.exit(1);
   }
-  finishRun(`${label} suite`, spawnSync(process.execPath, [scriptPath, 'run'], childOptions(cwd)));
+  let res;
+  try {
+    res = spawnSync(process.execPath, [scriptPath, 'run'], childOptions(cwd));
+  } catch (err) {
+    console.error(`${label} suite: ${err.message}`);
+    process.exit(1);
+  }
+  finishRun(`${label} suite`, res);
   console.log(`${label} suite: passed`);
 }
 
@@ -235,7 +254,15 @@ function removeStaleJsSummaries() {
   // the TypeScript subset's number back in front of the PowerShell one.
   for (const name of ['coverage-summary.json', 'coverage-final.json']) {
     const full = path.join(ROOT, 'coverage', name);
-    if (fs.existsSync(full)) fs.unlinkSync(full);
+    if (!fs.existsSync(full)) continue;
+    try {
+      fs.unlinkSync(full);
+    } catch (err) {
+      // Stale summaries are best-effort: report the failure, never let a locked
+      // artifact silently swap the coverage number back to the JS subset.
+      console.error(`cannot remove stale ${name}: ${err.message}`);
+      process.exit(1);
+    }
   }
 }
 
