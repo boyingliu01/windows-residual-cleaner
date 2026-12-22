@@ -6,16 +6,17 @@ import { Shield, Menu, X, Github, XCircle } from 'lucide-react'
 import { useState, type ComponentType } from 'react'
 import type { AppPhase } from '@/types/app'
 
-const PHASE_LABELS: Record<AppPhase, { label: string; step: number }> = {
-  idle: { label: '就绪', step: 0 },
-  scanning: { label: '扫描中', step: 1 },
-  review: { label: '审查', step: 2 },
-  'dry-run': { label: '预览', step: 3 },
-  cleaning: { label: '清理中', step: 4 },
-  done: { label: '完成', step: 5 },
-}
-
 const PHASE_ORDER: AppPhase[] = ['idle', 'scanning', 'review', 'dry-run', 'cleaning', 'done']
+
+// Step numbers are derived from PHASE_ORDER so the two can never drift apart.
+const PHASE_LABELS: Record<AppPhase, { label: string; step: number }> = {
+  idle: { label: '就绪', step: PHASE_ORDER.indexOf('idle') },
+  scanning: { label: '扫描中', step: PHASE_ORDER.indexOf('scanning') },
+  review: { label: '审查', step: PHASE_ORDER.indexOf('review') },
+  'dry-run': { label: '预览', step: PHASE_ORDER.indexOf('dry-run') },
+  cleaning: { label: '清理中', step: PHASE_ORDER.indexOf('cleaning') },
+  done: { label: '完成', step: PHASE_ORDER.indexOf('done') },
+}
 const DESKTOP_NAV_ITEMS: { key: AppPhase; label: string }[] = [
   { key: 'idle', label: '开始' },
   { key: 'review', label: '审查' },

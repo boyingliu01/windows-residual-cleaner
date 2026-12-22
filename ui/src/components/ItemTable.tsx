@@ -23,7 +23,7 @@ const RISK_BADGE: Record<RiskLevel, { variant: 'safe' | 'caution' | 'danger'; la
 }
 
 const RISK_ORDER: Record<RiskLevel, number> = { safe: 0, caution: 1, danger: 2 }
-const PAGE_SIZE = 50
+const PAGE_SIZE = 50;
 
 type SortKey = 'id' | 'risk' | 'name' | 'size'
 type SortDirection = 'asc' | 'desc'

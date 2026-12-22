@@ -7,6 +7,24 @@ All notable changes to this project will be documented in this file.
 > （例如曾把 `setup.ps1` 不可插桩说成结构性限制）以「**更正**」附注标出，
 > 而不改写历史条目本身。
 
+## [1.4.15.7] - 2026-12-22
+
+### 修复：Gate 4 magic-number INFO 清零 + 内部质量结论更正
+
+- Gate 4 `clean-code.magic-numbers` 35 条 INFO 归零：15 条内联字面量改为具名常量 / 由
+  `PHASE_ORDER` 推导（`tools/run-coverage.cjs`、`ui/server/index.cjs`、`ui/server/security.cjs`、
+  `ui/vite.config.ts`、`ui/src/App.tsx`）；20 条协议 / 领域语义值用仓库根 `.principlesrc`
+  的 `exclude` 名单压制（该名单整体覆盖内置默认排除值，默认值须一并列出，否则会新增告警）。
+- `ui/server/ports.cjs` 成为 API 端口与 dev 端口的唯一真相源，`index.cjs` 的 CORS allowlist
+  与 `vite.config.ts` 的代理目标都由它派生，消除 3456 / 5173 的同义重复。
+- 复核发现 Gate 1 在 `xp-gate check . --all` 下是 SKIP-as-PASS（入口报 SKIP、audit 记
+  `passed:false`，汇总却计 PASS），且 pre-commit 钩子侧 Gate 1 的 ESLint 分支因 `npm warn`
+  污染 JSON 后仍报 PASS；已提上游 xp-gate **#1127**。§4.8 的「内部质量达标」结论据此更正为
+  **不达标（Gate 1 维度未测）**；#1092（Gate 13）/#1093（Gate 6）已由上游 PR #1126 合并关闭，
+  待发布版升级后生效。
+- 复核结果：Gate 4 `✓ No violations found`（32 files / 33 rules）；双引擎 Pester 串行
+  PS 5.1 `925/0/1`、pwsh 7 `926/0/0`；PSSA 带设置文件 0 findings。
+
 ## [1.4.15.6] - 2026-12-20
 
 ### 修复：内部质量四硬要求达成（上游 xp-gate 0.41.149）

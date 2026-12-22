@@ -444,9 +444,11 @@ PATH 前缀，不要把适配器放进 `BASH_ENV`；也不要为它写 `.bashrc`
 **四硬要求逐项复核（0.41.149，2026-12-20 实测）**：
 
 1. **全部门禁 PASS**：`xp-gate check . --all` → `11 passed / 3 not-applicable / 14 total`，
-   rc=0；逐门自有输出行：Gate 0/1/2/3/4/6/7/8/10 PASS，Gate 3 `✅ PowerShell code quality
+   rc=0；逐门自有输出行：Gate 0/2/3/4/6/7/8/10 PASS，Gate 3 `✅ PowerShell code quality
    check passed.`（I-1 消失）、Gate 10 `✅ No PowerShell security vulnerabilities found.`
-   （I-4 消失）、Gate 4 `0 errors / 0 warnings`（35 info 不阻断）。Gate 13 SKIP 的理由是
+   （I-4 消失）、Gate 4 `✓ No violations found`（35 info 已消除/压制，见 §4.9）。**Gate 1 被汇总计为
+   PASS，但 2026-12-21 复核发现其入口实际报 SKIP（见 §4.9 与 xp-gate #1127），不是真 PASS。**
+   Gate 13 SKIP 的理由是
    「无 staged C/C++ 源、未声明编译器」，Gate 12/12b/12c not-applicable 的理由是
    「full scenario 无 staged diff」——两者都是合法的不适用，不是「缺工具/适配器」的降级。
 2. **双引擎 0 失败**：PS 5.1 `925 passed / 0 failed / 1 skipped`，pwsh 7 `926 passed /
@@ -455,7 +457,51 @@ PATH 前缀，不要把适配器放进 `BASH_ENV`；也不要为它写 `.bashrc`
    `Invoke-ScriptAnalyzer -Settings PSScriptAnalyzerSettings.psd1`，0 findings。
 4. **门禁无降级**：逐门读自有输出行，无 SKIP 被当 PASS、无 WARN 被忽略（见上）。
 
-> **结论口径**：§4.3 的 I-1 / I-4 已上游修复并发布，I-2（CLI Gate 13 适配器缺失）随 CLI
-> 修复一并消失；I-3 / I-5 / I-6 / I-7 / I-8 / I-9 / I-10 / I-11 属上游结构性缺口（本仓无
-> 对应输入或有仓库侧绕行），不产生失败门禁、不构成本仓可修的欠账。四硬要求成立，内部质量
-> **达标**。仍须区分：这是上游缺陷被修复后的结果，不是把旧 SKIP 重命名为 PASS。
+> **结论口径（2026-12-21 更正）**：§4.3 的 I-1 / I-4 已上游修复并发布，I-2（CLI Gate 13
+> 适配器缺失）随 CLI 修复一并消失；I-3 / I-5 / I-6 / I-7 / I-8 / I-9 / I-10 / I-11 属上游
+> 结构性缺口（本仓无对应输入或有仓库侧绕行），不产生失败门禁、不构成本仓可修的欠账。
+> 2026-12-20 曾据上表记「四硬要求成立、内部质量达标」；2026-12-21 复核发现 Gate 1 在
+> `check --all` 下自报 SKIP 却被汇总计为 PASS（xp-gate #1127，见 §4.9），第 4 条「门禁无
+> 降级」不成立，内部质量改为 **不达标（Gate 1 维度未测）**，其余三条仍成立。仍须区分：
+> 这是上游缺陷被修复后的结果，不是把旧 SKIP 重命名为 PASS。
+
+### 4.9 2026-12-21：Gate 4 magic-number INFO 清零
+
+`xp-gate principles . --format json` 现为 `0 violations / 0 info`（此前 35 条
+`clean-code.magic-numbers`，全是 INFO 级、不阻断）。处理分三类：
+
+- **消除 15 条**：把超时 / 端口 / 缓冲区 / 退出码 / IPv4 / phase step 的内联字面量改为具名
+  常量，或由 `PHASE_ORDER` 推导。涉及 `tools/run-coverage.cjs`、`ui/server/index.cjs`、
+  `ui/server/security.cjs`、`ui/vite.config.ts`、`ui/src/App.tsx`。注意 xp-gate 的具名常量
+  豁免要求初始化式以分号结尾（`namedConstLiteralOffsets`）；`CleanupPanel.tsx` /
+  `ItemTable.tsx` 里原本已是具名常量但缺分号的两行也补了分号。
+- **压制 20 条（12 个不同值）**：HTTP 状态码（200/400/403/404/500）、退出码字典键
+  （3/11–15）、测试 fixture（1536/12）、SVG strokeWidth（3）属于协议 / 领域语义，改名
+  只会增加噪音。用仓库根 `.principlesrc` 的
+  `rules.clean-code.magic-numbers.exclude` 值名单压制。**该名单整体覆盖内置默认排除值**，
+  所以默认值（0/1/-1/2/10/100/1000/60/24/7/30/365/256/1024）必须一并列出，否则会新增告警。
+- **消除同义重复**：`ui/server/ports.cjs` 是 API 端口与 dev 端口的唯一真相源；`index.cjs`
+  的 CORS allowlist 与 `vite.config.ts` 的代理目标都由它派生，不再各自硬编码同一端口。
+  测试 fixture 里的端口保留硬编码（那是测试数据，不是配置）。
+
+复测：`xp-gate check . --all` 的 Gate 4 输出 `✓ No violations found`（32 files / 33 rules），
+总览 `11 passed / 3 not-applicable / 14 total`，rc=0；改动文件 `node --check` 与 `eslint`
+均无告警。
+
+**Gate 1 复核（2026-12-21）**：上述总览的 11 passed 里含 Gate 1，但 Gate 1 段自己的输出
+只有两行、没有任何检查结论；`xp-gate check . --gates 1` 明示 `⏭️ SKIPPED - Requires
+language detection from changed files and adapter routing`（`0 passed / 1 skipped /
+partial`），`xp-gate gate-1 .` 退出码 2（`GATE_NOT_RUN`）。按 CLI 的 `--all` 调用方式复跑
+Gate 1 入口得到 `⏭️ SKIPPED - Code quality: no changed code files in this run (scope: diff)`，
+而 `.xp-gate/audit.jsonl` 记 `passed:false, detail:"no_matching_files"`。根因：`lib/check.js`
+的 `checkAllGatesViaOrchestrator` 把 bash 门禁退出码 0 直接映射为 `clean`，未复用
+`runGateWithVerdict` 的状态文件判读（该函数只在 `runGatesByIds` 使用）。同时 pre-commit
+钩子侧 Gate 1 的 ESLint 分支因 `npm warn ...` 污染 JSON 输出而 `JSON.parse` 崩溃，随后
+仍打印 `✅ PASSED - No new lint errors`。两者已合并为一个上游 issue **#1127**；在修复
+发布前，Gate 1 属「该维度未测」，不得计入通过。
+
+上游欠账（本仓只记录、不打补丁）：Gate 13 编译严格度不完整见 xp-gate **#1092**，
+Gate 6 无 PowerShell 架构臂见 xp-gate **#1093**；两者都是 §4.3 I-5 同类的
+「该维度未测，不是通过」。Gate 1 的 SKIP-as-PASS 见 **#1127**。2026-12-21 复核时
+#1092 / #1093 已由上游 PR #1126 合并关闭，但 npm 最新发布仍是 0.41.149，升级发布版后
+才会真实生效。

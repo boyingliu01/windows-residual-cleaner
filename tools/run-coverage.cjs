@@ -32,6 +32,11 @@ const ROOT = path.resolve(__dirname, '..');
 const COVERAGE_XML = path.join(ROOT, 'coverage.xml');
 const MANIFEST_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'wrc-coverage-'));
 
+// Named limits so the principles rule sees initializers, not inlined literals.
+const COVERAGE_TIMEOUT_MS = 900000;
+const MAX_BUFFER_MB = 64;
+const MAX_BUFFER_BYTES = MAX_BUFFER_MB * 1024 * 1024;
+
 // Mirrors the prune list in xp-gate adapters/powershell.sh (#538, #573):
 // artifact directories are not product code and must not enter the denominator
 // or test discovery.
@@ -146,8 +151,8 @@ function childOptions(cwd) {
   return {
     cwd,
     encoding: 'utf8',
-    timeout: Number(process.env.WRC_COVERAGE_TIMEOUT_MS || 900000),
-    maxBuffer: 64 * 1024 * 1024,
+    timeout: Number(process.env.WRC_COVERAGE_TIMEOUT_MS || COVERAGE_TIMEOUT_MS),
+    maxBuffer: MAX_BUFFER_BYTES,
   };
 }
 

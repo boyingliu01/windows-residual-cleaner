@@ -4,6 +4,11 @@ const path = require('path');
 const fs = require('fs');
 const { StringDecoder } = require('node:string_decoder');
 const { createOriginGuard, validateItemIds } = require('./security.cjs');
+const { API_PORT, DEV_PORT } = require('./ports.cjs');
+
+// Named protocol/config literals that must not be inlined at each call site.
+const CHILD_TIMEOUT_MS = 300000;
+const EXIT_OPTIONAL_RESTORE_UNAVAILABLE = 4;
 
 const app = express();
 app.use(express.json({ limit: '10mb' }));
@@ -24,7 +29,7 @@ app.use((err, req, res, next) => {
 // clean-residuals.ps1. Default app.listen() binds 0.0.0.0 (all interfaces),
 // exposing those endpoints to the LAN. Override via HOST only deliberately.
 const HOST = process.env.HOST || '127.0.0.1';
-const PORT = process.env.PORT || 3456;
+const PORT = API_PORT;
 
 // Loopback does not stop a browser: any page the user opens can POST here.
 // `app.use(cors())` used to answer those with Access-Control-Allow-Origin: *, so
@@ -32,7 +37,7 @@ const PORT = process.env.PORT || 3456;
 // (ui/vite.config.ts) and production serves the SPA from this same origin, so no
 // CORS is needed; the guard rejects browser cross-origin requests instead.
 const originGuard = createOriginGuard({
-  allowedOrigins: (process.env.ALLOWED_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173')
+  allowedOrigins: (process.env.ALLOWED_ORIGINS || `http://localhost:${DEV_PORT},http://127.0.0.1:${DEV_PORT}`)
     .split(',')
     .map((entry) => entry.trim())
     .filter(Boolean),
@@ -89,7 +94,7 @@ function runPS(scriptName, args = []) {
       timedOut = true;
       child.kill();
       reject(new Error(`Script ${scriptName} timed out after 300s`));
-    }, 300000);
+    }, CHILD_TIMEOUT_MS);
 
     child.on('close', (code) => {
       clearTimeout(timer);
@@ -155,7 +160,7 @@ function streamPS(scriptName, args = [], onLine, onDone, onError) {
     timedOut = true;
     child.kill();
     onError('Script timed out');
-  }, 300000);
+  }, CHILD_TIMEOUT_MS);
 
   attachChunkedLines(child.stdout, onLine);
   attachChunkedLines(child.stderr, onLine, '[stderr] ');
@@ -467,7 +472,7 @@ app.post('/api/scan', (req, res) => {
         // 某些脚本在特定机器上会失败——记录并继续。
         // 但要如实分类：create-restore-point.ps1 的 4 是「可选还原点未建立」这一
         // 已知状态（REQ-004），不是脚本坏了。标成 error 会让人以为扫描失败。
-        if (script.name === 'create-restore-point.ps1' && code === 4) {
+        if (script.name === 'create-restore-point.ps1' && code === EXIT_OPTIONAL_RESTORE_UNAVAILABLE) {
           emit('caution', '可选系统还原点未建立（System Protection 关闭 / 24h 节流 / 无权限）；强制逐项精准保护不受影响，扫描继续');
         } else {
           emit('error', `${script.name}: ${err}`);
@@ -588,7 +593,7 @@ app.post('/api/restore-point', async (req, res) => {
   } catch (err) {
     // 4 = 尽力而为层没建立起来。注册表备份与强制精准保护都不受影响，
     // 所以这是「如实的 200」，不是 500——把它报成服务器错误反而会让人以为清理坏了。
-    if (err.exitCode === 4) {
+    if (err.exitCode === EXIT_OPTIONAL_RESTORE_UNAVAILABLE) {
       res.json({ ok: false, optional_layer_unavailable: true, backup: getBackupStatus() });
       return;
     }

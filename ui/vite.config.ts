@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import path from 'path'
+import { API_PORT, DEV_PORT } from './server/ports.cjs'
 
 export default defineConfig({
   plugins: [react()],
@@ -14,10 +15,10 @@ export default defineConfig({
     globals: true,
   },
   server: {
-    port: 5173,
+    port: DEV_PORT,
     proxy: {
       '/api': {
-        target: 'http://localhost:3456',
+        target: `http://localhost:${API_PORT}`,
         changeOrigin: true,
       },
     },

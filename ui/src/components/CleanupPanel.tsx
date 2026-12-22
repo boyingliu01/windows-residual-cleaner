@@ -29,7 +29,7 @@ const EXIT_CODE_MEANING: Record<number, { label: string; tone: 'safe' | 'caution
   14: { label: '上一轮崩溃遗留的恢复未完全成功，本轮未开始', tone: 'danger' },
   15: { label: '回滚日志或清理日志持久化失败，可能仍有未恢复改动', tone: 'danger' },
 }
-const MAX_LOG_ENTRIES = 50
+const MAX_LOG_ENTRIES = 50;
 
 type CleanupAction = Parameters<ReturnType<typeof useApp>['dispatch']>[0]
 type LogTone = 'safe' | 'caution' | 'danger'

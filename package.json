@@ -1,6 +1,6 @@
 {
   "name": "windows-residual-cleaner",
-  "version": "1.4.15.6",
+  "version": "1.4.15.7",
   "private": true,
   "scripts": {
     "test:coverage": "node tools/run-coverage.cjs"

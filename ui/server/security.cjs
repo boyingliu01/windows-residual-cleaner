@@ -7,6 +7,10 @@
 // services and PATH segments by, so nothing else may reach it.
 const ITEM_ID_PATTERN = /^(?:fs|reg|svc|tsk|str|shl|path|uni)_\d{3,}$/;
 
+// IPv4 shape: four decimal octets, each in [0, 255].
+const IPV4_OCTET_COUNT = 4;
+const IPV4_OCTET_MAX = 255;
+
 function validateItemIds(value) {
   if (!Array.isArray(value)) {
     return { ok: false, error: 'ids must be an array' };
@@ -31,8 +35,8 @@ function splitHostname(hostHeader) {
 
 function isIPv4Loopback(value) {
   const parts = value.split('.');
-  return parts.length === 4
-    && parts.every(part => /^\d{1,3}$/.test(part) && Number(part) <= 255);
+  return parts.length === IPV4_OCTET_COUNT
+    && parts.every(part => /^\d{1,3}$/.test(part) && Number(part) <= IPV4_OCTET_MAX);
 }
 
 function isLoopbackHostname(value) {
